@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MessageStatus {
+  SCHEDULED
+  PROCESSING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  avatarUrl    String?
+  googleId     String?  @unique
+  passwordHash String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  senderMailboxes  SenderMailbox[]
+  slackIntegration SlackIntegration?
+  dispatchBatches  DispatchBatch[]
+  outboundMessages OutboundMessage[]
+  rateLimitEvents  RateLimitEvent[]
+
+  @@map("users")
+}
+
+model SenderMailbox {
+  id                  String   @id @default(uuid())
+  userId              String
+  displayName         String
+  emailAddress        String
+  smtpHost            String   @default("smtp.ethereal.email")
+  smtpPort            Int      @default(587)
+  smtpUser            String
+  smtpPassEncrypted   String
+  hourlyLimitOverride Int?
+  isDefault           Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dispatchBatches  DispatchBatch[]
+  outboundMessages OutboundMessage[]
+  rateLimitEvents  RateLimitEvent[]
+
+  @@unique([userId, emailAddress])
+  @@index([userId])
+  @@map("sender_mailboxes")
+}
+
+model SlackIntegration {
+  id                         String   @id @default(uuid())
+  userId                     String   @unique
+  workspaceId                String
+  workspaceName              String
+  channelId                  String?
+  channelName                String?
+  botTokenEncrypted          String?
+  incomingWebhookEncrypted   String?
+  isActive                   Boolean  @default(true)
+  connectedAt                DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("slack_integrations")
+}
+
+model DispatchBatch {
+  id               String   @id @default(uuid())
+  userId           String
+  senderMailboxId  String
+  subject          String
+  htmlBody         String
+  textSnippet      String
+  delaySeconds     Int      @default(2)
+  hourlyLimit      Int?
+  scheduledStartAt DateTime
+  totalRecipients  Int
+  createdAt        DateTime @default(now())
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senderMailbox SenderMailbox       @relation(fields: [senderMailboxId], references: [id], onDelete: Cascade)
+  messages      OutboundMessage[]
+  attachments   MessageAttachment[]
+
+  @@index([userId, createdAt])
+  @@map("dispatch_batches")
+}
+
+model OutboundMessage {
+  id                     String        @id @default(uuid())
+  batchId                String
+  userId                 String
+  senderMailboxId        String
+  recipientEmail         String
+  recipientName          String?
+  subject                String
+  htmlBody               String
+  textSnippet            String
+  status                 MessageStatus @default(SCHEDULED)
+  scheduledFor           DateTime
+  sentAt                 DateTime?
+  rateLimitDeferredCount Int           @default(0)
+  isStarred              Boolean       @default(false)
+  isArchived             Boolean       @default(false)
+  providerMessageId      String?
+  etherealPreviewUrl     String?
+  errorMessage           String?
+  trackingCode           String        @unique
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  batch         DispatchBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senderMailbox SenderMailbox @relation(fields: [senderMailboxId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, scheduledFor])
+  @@index([userId, status, sentAt])
+  @@index([senderMailboxId, status])
+  @@map("outbound_messages")
+}
+
+model MessageAttachment {
+  id          String   @id @default(uuid())
+  batchId     String
+  fileName    String
+  mimeType    String
+  byteSize    Int
+  storagePath String
+  createdAt   DateTime @default(now())
+
+  batch DispatchBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@map("message_attachments")
+}
+
+model RateLimitEvent {
+  id                String   @id @default(uuid())
+  userId            String
+  senderMailboxId   String
+  hourBucket        String
+  limitValue        Int
+  deferredJobsCount Int      @default(1)
+  slackNotified     Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  senderMailbox SenderMailbox @relation(fields: [senderMailboxId], references: [id], onDelete: Cascade)
+
+  @@unique([senderMailboxId, hourBucket])
+  @@index([userId, createdAt])
+  @@map("rate_limit_events")
+}
