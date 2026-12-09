@@ -1,8 +1,8 @@
-# CadenceBox — Enterprise Persistent Email Scheduler & Outreach Engine
+# CadenceBox — Distributed Email Scheduler & Campaign Automation
 
-CadenceBox is a production-grade, distributed email scheduling service and outreach platform built with **TypeScript, Express.js, BullMQ, Redis, PostgreSQL (Prisma), Elasticsearch, Ethereal Multi-Sender SMTP, Google OAuth 2.0, Slack OAuth v2, and Next.js 14 + Tailwind CSS**.
+CadenceBox is a full-stack **Distributed Email Scheduler & Campaign Automation** platform built with **TypeScript, Express.js, BullMQ, Redis, PostgreSQL (Prisma), Elasticsearch, Nodemailer (Ethereal & custom SMTP), Google OAuth 2.0, Slack OAuth v2, and Next.js 14 + Tailwind CSS**.
 
-It guarantees **zero cron jobs**, bulletproof **restart persistence**, **atomic Redis rate limiting**, **race-free sender spacing**, **worker concurrency**, and **real-time Slack notifications on quota exhaustion**.
+Designed around **zero-cron delayed job scheduling**, **crash-safe restart persistence**, **atomic Redis Lua rate limiting**, **race-free sender spacing**, **horizontal worker concurrency**, and **real-time Slack alerts on quota exhaustion**.
 
 ---
 
@@ -113,7 +113,7 @@ It guarantees **zero cron jobs**, bulletproof **restart persistence**, **atomic 
 ## Features List
 
 ### Frontend (Next.js 14 App Router + Tailwind CSS)
-- **Google OAuth 2.0 & Local Auth:** Clean login screen matching the ReachInbox design, supporting both single-click Google Sign-In and local email/password authentication.
+- **Google OAuth 2.0 & Local Auth:** Clean login screen supporting both single-click Google Sign-In (with signed OAuth state and CSRF nonce cookie) and local email/password authentication.
 - **Dashboard Workspace:**
   - Folders for **Scheduled** and **Sent** dispatches with real-time counters.
   - Live search input powered by Elasticsearch (with indicator badge).
@@ -274,29 +274,61 @@ Visit the application at:
 
 ---
 
-## Assumptions & Trade-Offs
+## Deployment
 
-1. **Fixed UTC Hour Windows:** Rate limiting uses aligned UTC hour buckets (`YYYYMMDDHH`) rather than rolling sliding windows. This enables atomic, deterministic Redis counter management with automated TTL cleanup and zero clock drift issues across horizontal worker nodes.
-2. **Slack Alert Deduplication:** Slack notifications are emitted once per `(senderMailbox, hourBucket)` when the limit threshold is crossed, rather than firing for every single overflowed email. This prevents hitting Slack API rate limits during massive 1,000+ recipient dispatches.
-3. **Local Filesystem for Attachments:** Attachment binaries are stored in the local `./uploads` directory with unique UUID prefixes and streamed through authenticated API routes. In multi-server production environments, this storage adapter can be swapped with AWS S3 or Google Cloud Storage without modifying database schemas or dispatch logic.
-4. **Graceful Search Fallback:** Elasticsearch is used for high-performance fuzzy search and relevance ranking. If Elasticsearch is ever unreachable or indexing experiences latency, the search service transparently falls back to PostgreSQL `ILIKE` pattern queries so users never experience application downtime.
+For production deployments, run the API server and the BullMQ worker as separate processes against managed PostgreSQL, Redis (with AOF persistence enabled), and Elasticsearch.
+
+### 1. Build Backend & Frontend
+```bash
+# Backend
+cd backend
+npm ci
+npx prisma generate
+npm run build
+
+# Frontend
+cd ../frontend
+npm ci
+npm run build
+```
+
+### 2. Configure Production Environment
+Set `NODE_ENV=production` and provide strong, non-default secrets (the backend enforces explicit secrets in production and refuses to boot with development defaults):
+- `JWT_SECRET` (minimum 16 characters; 32+ recommended)
+- `ENCRYPTION_KEY` (minimum 16 characters; 32-char or 64-hex key for AES-256-GCM)
+- `DATABASE_URL`, `REDIS_URL`, `ELASTICSEARCH_URL`
+- `BACKEND_URL` and `FRONTEND_URL` set to your public HTTPS origins
+- `GOOGLE_REDIRECT_URI` and `SLACK_REDIRECT_URI` updated to match `BACKEND_URL`
+- `RUN_EMBEDDED_WORKER=false` on the API service so workers scale independently
+- `NEXT_PUBLIC_API_URL` set to your public `BACKEND_URL` at frontend build time
+
+### 3. Run Database Migrations & Start Services
+```bash
+# Apply migrations
+cd backend
+npx prisma migrate deploy
+
+# Start API server
+npm run start
+
+# Start standalone BullMQ worker (separate container/process)
+npm run start:worker
+
+# Start Next.js frontend
+cd ../frontend
+npm run start
+```
+
+### 4. Reverse Proxy & Health Checks
+- Route `/api/*`, `/ops/queues`, and `/health` to the backend service (`PORT`, default `4000`).
+- Route all other traffic to the Next.js frontend (`3000`).
+- Use `GET /health` for liveness/readiness probes.
 
 ---
 
-## Verification & Audit Checklist
+## Architecture Notes & Trade-Offs
 
-| Requirement | Implementation Detail | Status |
-| :--- | :--- | :---: |
-| **Zero Cron Libraries** | Zero occurrences of `node-cron`, `agenda`, `crontab`, or recurring timers in dependencies or code. Uses native BullMQ delayed jobs. | **PASS** |
-| **Restart Persistence** | Redis configured with AOF (`--appendonly yes --appendfsync everysec`). Boot recovery (`reconcileInterruptedJobs`) re-attaches scheduled jobs and resets orphaned processing rows. | **PASS** |
-| **Atomic Idempotency** | PostgreSQL conditional atomic transition (`WHERE id = $id AND status = 'SCHEDULED'`) guarantees exactly-once dispatch. | **PASS** |
-| **Worker Concurrency** | BullMQ worker concurrency configured via `WORKER_CONCURRENCY` (default 5). | **PASS** |
-| **Inter-Email Delay** | `SpacingCoordinator` uses atomic Redis Lua script enforcing $\ge 2000\text{ms}$ delay per sender across parallel workers. | **PASS** |
-| **Atomic Rate Limiting** | `QuotaWindowGuard` evaluates atomic Redis Lua check-and-increment against per-sender and global hour buckets with overflow deferral (no lost jobs). | **PASS** |
-| **Live Slack OAuth Alerts** | Real Slack OAuth v2 flow (`/api/slack/connect` $\to$ `/api/slack/callback`) delivers rich alerts on limit hit, deduped per hour. | **PASS** |
-| **Real Google OAuth 2.0** | Full Google OAuth 2.0 exchange (`/api/auth/google` $\to$ `/api/auth/google/callback`) with profile sync and local login fallback. | **PASS** |
-| **Multi-Sender Ethereal SMTP** | Multi-mailbox configuration with auto-provisioning via Nodemailer API and live Ethereal message preview links. | **PASS** |
-| **Elasticsearch Search** | Multi-match fuzzy search synced on schedule/send/update/delete with automatic PostgreSQL fallback. | **PASS** |
-| **BullMQ Queue Dashboard** | `@bull-board/express` mounted and live at `/ops/queues`. | **PASS** |
-| **Plagiarism & Secrets Hygiene** | No branding/boilerplate leaks; clean `.gitignore` guarding all `.env` files; secrets loaded via environment variables; credentials encrypted at rest. | **PASS** |
-| **TypeScript Build & Check** | Backend `tsc --noEmit` and `tsc` pass; Frontend `tsc --noEmit` and Next.js production build pass with 0 errors. | **PASS** |
+1. **Fixed UTC Hour Windows:** Rate limiting uses aligned UTC hour buckets (`YYYYMMDDHH`) rather than rolling sliding windows. This enables atomic, deterministic Redis counter management with automated TTL cleanup and zero clock drift issues across horizontal worker nodes.
+2. **Slack Alert Deduplication:** Slack notifications are emitted once per `(senderMailbox, hourBucket)` when the limit threshold is crossed, rather than firing for every single overflowed email. This prevents hitting Slack API rate limits during large 1,000+ recipient dispatches.
+3. **Local Filesystem for Attachments:** Attachment binaries are stored in the local `./uploads` directory with unique UUID prefixes and streamed through authenticated API routes. In multi-server production environments, this storage adapter can be swapped with AWS S3 or Google Cloud Storage without modifying database schemas or dispatch logic.
+4. **Graceful Search Fallback:** Elasticsearch is used for high-performance fuzzy search and relevance ranking. If Elasticsearch is ever unreachable or indexing experiences latency, the search service transparently falls back to PostgreSQL `ILIKE` pattern queries so users never experience application downtime.

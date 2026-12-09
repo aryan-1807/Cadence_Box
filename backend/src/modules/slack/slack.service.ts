@@ -1,8 +1,8 @@
-import jwt from "jsonwebtoken";
 import { decryptSecret, encryptSecret } from "../../config/crypto";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../middleware/error-handler";
+import { signOAuthState, verifyOAuthState } from "../../utils/oauth-state";
 
 interface SlackOAuthResponse {
   ok: boolean;
@@ -38,9 +38,7 @@ class SlackService {
       );
     }
 
-    const state = jwt.sign({ userId, purpose: "slack_oauth" }, env.JWT_SECRET, {
-      expiresIn: "15m",
-    });
+    const state = signOAuthState({ userId, purpose: "slack_oauth" });
 
     const params = new URLSearchParams({
       client_id: env.SLACK_CLIENT_ID,
@@ -53,14 +51,8 @@ class SlackService {
   }
 
   public async handleOAuthCallback(code: string, state: string): Promise<void> {
-    let decoded: { userId: string; purpose: string };
-    try {
-      decoded = jwt.verify(state, env.JWT_SECRET) as { userId: string; purpose: string };
-    } catch {
-      throw new AppError(400, "INVALID_OAUTH_STATE", "Slack OAuth state token is invalid or expired");
-    }
-
-    if (decoded.purpose !== "slack_oauth" || !decoded.userId) {
+    const decoded = verifyOAuthState(state, "slack_oauth");
+    if (!decoded.userId) {
       throw new AppError(400, "INVALID_OAUTH_STATE", "Invalid Slack OAuth state payload");
     }
 

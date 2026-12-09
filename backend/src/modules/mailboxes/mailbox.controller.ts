@@ -1,32 +1,23 @@
-import { NextFunction, Request, Response } from "express";
+import { Request, Response } from "express";
+import { asyncHandler } from "../../middleware/async-handler";
+import { parseUuidParam } from "../../utils/validation";
 import { createMailboxSchema, mailboxService } from "./mailbox.service";
 
 export const mailboxController = {
-  async list(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const mailboxes = await mailboxService.listForUser(req.authUser!.id);
-      res.json({ mailboxes });
-    } catch (err) {
-      next(err);
-    }
-  },
+  list: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const mailboxes = await mailboxService.listForUser(req.authUser!.id);
+    res.json({ mailboxes });
+  }),
 
-  async create(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const body = createMailboxSchema.parse(req.body);
-      const mailbox = await mailboxService.createForUser(req.authUser!.id, body);
-      res.status(201).json({ mailbox });
-    } catch (err) {
-      next(err);
-    }
-  },
+  create: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const body = createMailboxSchema.parse(req.body);
+    const mailbox = await mailboxService.createForUser(req.authUser!.id, body);
+    res.status(201).json({ mailbox });
+  }),
 
-  async remove(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      await mailboxService.removeForUser(req.authUser!.id, String(req.params.id));
-      res.json({ success: true });
-    } catch (err) {
-      next(err);
-    }
-  },
+  remove: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const mailboxId = parseUuidParam(req.params.id, "id");
+    await mailboxService.removeForUser(req.authUser!.id, mailboxId);
+    res.json({ success: true });
+  }),
 };

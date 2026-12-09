@@ -4,6 +4,7 @@ import { redisClient } from "./config/redis";
 import { reconcileInterruptedJobs } from "./engines/queue/boot-recovery";
 import { closeDispatchQueue } from "./engines/queue/dispatch.queue";
 import { startOutboundWorker } from "./engines/queue/outbound.worker";
+import { etherealMailer } from "./engines/smtp/ethereal-mailer";
 
 async function bootstrapWorker() {
   await prisma.$connect();
@@ -18,6 +19,7 @@ async function bootstrapWorker() {
     shuttingDown = true;
     console.log(`[worker] Received ${signal}, draining active jobs...`);
     await handle.close();
+    etherealMailer.closeAll();
     await closeDispatchQueue();
     await redisClient.quit();
     await prisma.$disconnect();

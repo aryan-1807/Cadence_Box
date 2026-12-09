@@ -1,5 +1,7 @@
-import { NextFunction, Request, Response } from "express";
+import { Request, Response } from "express";
 import { z } from "zod";
+import { asyncHandler } from "../../middleware/async-handler";
+import { parseUuidParam } from "../../utils/validation";
 import { messageService } from "./message.service";
 
 const listQuerySchema = z.object({
@@ -15,91 +17,65 @@ const listQuerySchema = z.object({
 });
 
 export const messageController = {
-  async list(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const query = listQuerySchema.parse(req.query);
-      const data = await messageService.list({
-        userId: req.authUser!.id,
-        folder: query.folder,
-        q: query.q,
-        senderMailboxId: query.senderMailboxId,
-        starredOnly: query.starred,
-        page: query.page,
-        limit: query.limit,
-      });
-      res.json(data);
-    } catch (err) {
-      next(err);
-    }
-  },
+  list: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const query = listQuerySchema.parse(req.query);
+    const data = await messageService.list({
+      userId: req.authUser!.id,
+      folder: query.folder,
+      q: query.q,
+      senderMailboxId: query.senderMailboxId,
+      starredOnly: query.starred,
+      page: query.page,
+      limit: query.limit,
+    });
+    res.json(data);
+  }),
 
-  async counts(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const counts = await messageService.getCounts(req.authUser!.id);
-      res.json(counts);
-    } catch (err) {
-      next(err);
-    }
-  },
+  counts: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const counts = await messageService.getCounts(req.authUser!.id);
+    res.json(counts);
+  }),
 
-  async detail(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const message = await messageService.getDetail(
-        req.authUser!.id,
-        String(req.params.id)
-      );
-      res.json({ message });
-    } catch (err) {
-      next(err);
-    }
-  },
+  detail: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const messageId = parseUuidParam(req.params.id, "id");
+    const message = await messageService.getDetail(req.authUser!.id, messageId);
+    res.json({ message });
+  }),
 
-  async toggleStar(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const body = z.object({ isStarred: z.boolean() }).parse(req.body);
-      const message = await messageService.setStarred(
-        req.authUser!.id,
-        String(req.params.id),
-        body.isStarred
-      );
-      res.json({ message });
-    } catch (err) {
-      next(err);
-    }
-  },
+  toggleStar: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const messageId = parseUuidParam(req.params.id, "id");
+    const body = z.object({ isStarred: z.boolean() }).parse(req.body);
+    const message = await messageService.setStarred(
+      req.authUser!.id,
+      messageId,
+      body.isStarred
+    );
+    res.json({ message });
+  }),
 
-  async toggleArchive(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const body = z.object({ isArchived: z.boolean() }).parse(req.body);
-      const message = await messageService.setArchived(
-        req.authUser!.id,
-        String(req.params.id),
-        body.isArchived
-      );
-      res.json({ message });
-    } catch (err) {
-      next(err);
-    }
-  },
+  toggleArchive: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const messageId = parseUuidParam(req.params.id, "id");
+    const body = z.object({ isArchived: z.boolean() }).parse(req.body);
+    const message = await messageService.setArchived(
+      req.authUser!.id,
+      messageId,
+      body.isArchived
+    );
+    res.json({ message });
+  }),
 
-  async remove(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      await messageService.cancelOrDelete(req.authUser!.id, String(req.params.id));
-      res.json({ success: true });
-    } catch (err) {
-      next(err);
-    }
-  },
+  remove: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const messageId = parseUuidParam(req.params.id, "id");
+    await messageService.cancelOrDelete(req.authUser!.id, messageId);
+    res.json({ success: true });
+  }),
 
-  async downloadAttachment(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const attachment = await messageService.getAttachmentForUser(
-        req.authUser!.id,
-        String(req.params.attachmentId)
-      );
-      res.download(attachment.storagePath, attachment.fileName);
-    } catch (err) {
-      next(err);
-    }
-  },
+  downloadAttachment: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const attachmentId = parseUuidParam(req.params.attachmentId, "attachmentId");
+    const attachment = await messageService.getAttachmentForUser(
+      req.authUser!.id,
+      attachmentId
+    );
+    res.download(attachment.storagePath, attachment.fileName);
+  }),
 };

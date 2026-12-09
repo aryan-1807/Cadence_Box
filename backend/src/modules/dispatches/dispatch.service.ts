@@ -1,46 +1,16 @@
 import crypto from "crypto";
-import sanitizeHtml from "sanitize-html";
 import { MessageStatus } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { dispatchQueue } from "../../engines/queue/dispatch.queue";
 import { messageIndexer } from "../../engines/search/message-indexer";
 import { AppError } from "../../middleware/error-handler";
+import { buildTextSnippet, sanitizeEmailHtml } from "../../utils/html";
 import { CreateDispatchInput } from "./dispatch.schema";
 
-function buildTextSnippet(html: string): string {
-  const plain = html
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return plain.slice(0, 180);
-}
-
 function generateTrackingCode(): string {
-  const token = crypto.randomBytes(3).toString("hex").toUpperCase();
+  const token = crypto.randomBytes(4).toString("hex").toUpperCase();
   return `CB#${token}`;
-}
-
-function sanitizeEmailHtml(dirtyHtml: string): string {
-  return sanitizeHtml(dirtyHtml, {
-    allowedTags: sanitizeHtml.defaults.allowedTags.concat([
-      "img",
-      "h1",
-      "h2",
-      "h3",
-      "u",
-      "span",
-    ]),
-    allowedAttributes: {
-      ...sanitizeHtml.defaults.allowedAttributes,
-      "*": ["style", "class"],
-      img: ["src", "alt", "width", "height"],
-      a: ["href", "target", "rel"],
-    },
-  });
 }
 
 export interface UploadedAttachmentFile {

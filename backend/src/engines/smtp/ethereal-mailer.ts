@@ -100,6 +100,13 @@ class EtherealMailer {
       port: data.smtp?.port || 587,
     };
   }
+
+  public closeAll(): void {
+    for (const transporter of this.transportCache.values()) {
+      transporter.close();
+    }
+    this.transportCache.clear();
+  }
 }
 
 export const etherealMailer = new EtherealMailer();

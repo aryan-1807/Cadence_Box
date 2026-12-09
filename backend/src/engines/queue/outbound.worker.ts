@@ -3,6 +3,7 @@ import { MessageStatus, OutboundMessage } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { createRedisConnection } from "../../config/redis";
+import { stripHtmlToPlainText } from "../../utils/html";
 import { messageIndexer } from "../search/message-indexer";
 import { etherealMailer } from "../smtp/ethereal-mailer";
 import { OutboundJobPayload } from "./dispatch.queue";
@@ -13,15 +14,6 @@ const INLINE_WAIT_THRESHOLD_MS = 5000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function stripHtmlToPlainText(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 async function claimMessageForProcessing(
@@ -180,6 +172,7 @@ async function processOutboundJob(
           errorMessage: errorMsg,
         },
       });
+      await messageIndexer.updateFields(claimed.id, { status: MessageStatus.SCHEDULED });
     }
 
     throw err;

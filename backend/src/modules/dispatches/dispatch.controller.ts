@@ -1,4 +1,6 @@
-import { NextFunction, Request, Response } from "express";
+import fs from "fs/promises";
+import { Request, Response } from "express";
+import { asyncHandler } from "../../middleware/async-handler";
 import { AppError } from "../../middleware/error-handler";
 import { createDispatchSchema } from "./dispatch.schema";
 import { dispatchService } from "./dispatch.service";
@@ -18,26 +20,32 @@ function parseRecipientsField(raw: unknown): unknown {
   return raw;
 }
 
+async function cleanupUploadedFiles(files: Express.Multer.File[]): Promise<void> {
+  await Promise.all(
+    files.map((file) => fs.unlink(file.path).catch(() => undefined))
+  );
+}
+
 export const dispatchController = {
-  parseLeads(req: Request, res: Response, next: NextFunction): void {
-    try {
-      let rawText = "";
-      if (req.file) {
-        rawText = req.file.buffer.toString("utf8");
-      } else if (typeof req.body?.rawText === "string") {
-        rawText = req.body.rawText;
-      } else {
-        throw new AppError(400, "MISSING_LEAD_SOURCE", "Upload a CSV/TXT file or provide rawText");
-      }
-
-      const result = parseLeadContent(rawText);
-      res.json(result);
-    } catch (err) {
-      next(err);
+  parseLeads: asyncHandler((req: Request, res: Response): void => {
+    let rawText = "";
+    if (req.file) {
+      rawText = req.file.buffer.toString("utf8");
+    } else if (typeof req.body?.rawText === "string") {
+      rawText = req.body.rawText;
+    } else {
+      throw new AppError(400, "MISSING_LEAD_SOURCE", "Upload a CSV/TXT file or provide rawText");
     }
-  },
 
-  async create(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const result = parseLeadContent(rawText);
+    res.json(result);
+  }),
+
+  create: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const files = Array.isArray(req.files)
+      ? (req.files as Express.Multer.File[])
+      : [];
+
     try {
       const normalizedBody = {
         ...req.body,
@@ -49,14 +57,13 @@ export const dispatchController = {
       };
 
       const parsed = createDispatchSchema.parse(normalizedBody);
-      const files = Array.isArray(req.files)
-        ? (req.files as Express.Multer.File[])
-        : [];
-
       const summary = await dispatchService.scheduleBatch(req.authUser!.id, parsed, files);
       res.status(201).json(summary);
     } catch (err) {
-      next(err);
+      if (files.length > 0) {
+        await cleanupUploadedFiles(files);
+      }
+      throw err;
     }
-  },
+  }),
 };

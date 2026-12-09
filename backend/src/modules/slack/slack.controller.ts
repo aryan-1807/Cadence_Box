@@ -1,16 +1,13 @@
-import { NextFunction, Request, Response } from "express";
+import { Request, Response } from "express";
 import { env } from "../../config/env";
+import { asyncHandler } from "../../middleware/async-handler";
 import { slackService } from "./slack.service";
 
 export const slackController = {
-  getConnectUrl(req: Request, res: Response, next: NextFunction): void {
-    try {
-      const url = slackService.buildAuthorizeUrl(req.authUser!.id);
-      res.json({ url });
-    } catch (err) {
-      next(err);
-    }
-  },
+  getConnectUrl: asyncHandler((req: Request, res: Response): void => {
+    const url = slackService.buildAuthorizeUrl(req.authUser!.id);
+    res.json({ url });
+  }),
 
   async callback(req: Request, res: Response): Promise<void> {
     const code = typeof req.query.code === "string" ? req.query.code : "";
@@ -35,33 +32,21 @@ export const slackController = {
     }
   },
 
-  async getStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const status = await slackService.getStatus(req.authUser!.id);
-      res.json(status);
-    } catch (err) {
-      next(err);
-    }
-  },
+  getStatus: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const status = await slackService.getStatus(req.authUser!.id);
+    res.json(status);
+  }),
 
-  async disconnect(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      await slackService.disconnect(req.authUser!.id);
-      res.json({ connected: false });
-    } catch (err) {
-      next(err);
-    }
-  },
+  disconnect: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    await slackService.disconnect(req.authUser!.id);
+    res.json({ connected: false });
+  }),
 
-  async sendTestAlert(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      const delivered = await slackService.sendMessageForUser(
-        req.authUser!.id,
-        ":white_check_mark: *CadenceBox Slack Integration Verified!* Hourly rate-limit alerts will post to this channel."
-      );
-      res.json({ delivered });
-    } catch (err) {
-      next(err);
-    }
-  },
+  sendTestAlert: asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const delivered = await slackService.sendMessageForUser(
+      req.authUser!.id,
+      ":white_check_mark: *CadenceBox Slack Integration Verified!* Hourly rate-limit alerts will post to this channel."
+    );
+    res.json({ delivered });
+  }),
 };

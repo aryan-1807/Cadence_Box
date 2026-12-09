@@ -48,7 +48,14 @@ class MessageService {
         }
 
         const rows = await prisma.outboundMessage.findMany({
-          where: { id: { in: esHit.ids }, userId: params.userId },
+          where: {
+            id: { in: esHit.ids },
+            userId: params.userId,
+            isArchived: false,
+            status: { in: statuses },
+            ...(params.senderMailboxId ? { senderMailboxId: params.senderMailboxId } : {}),
+            ...(params.starredOnly ? { isStarred: true } : {}),
+          },
           include: {
             senderMailbox: { select: { id: true, displayName: true, emailAddress: true } },
           },
@@ -161,13 +168,18 @@ class MessageService {
     return message;
   }
 
-  public async setStarred(userId: string, messageId: string, isStarred: boolean) {
+  private async requireOwnedMessage(userId: string, messageId: string) {
     const existing = await prisma.outboundMessage.findFirst({
       where: { id: messageId, userId },
     });
     if (!existing) {
       throw new AppError(404, "MESSAGE_NOT_FOUND", "Email message not found");
     }
+    return existing;
+  }
+
+  public async setStarred(userId: string, messageId: string, isStarred: boolean) {
+    await this.requireOwnedMessage(userId, messageId);
 
     const updated = await prisma.outboundMessage.update({
       where: { id: messageId },
@@ -178,12 +190,7 @@ class MessageService {
   }
 
   public async setArchived(userId: string, messageId: string, isArchived: boolean) {
-    const existing = await prisma.outboundMessage.findFirst({
-      where: { id: messageId, userId },
-    });
-    if (!existing) {
-      throw new AppError(404, "MESSAGE_NOT_FOUND", "Email message not found");
-    }
+    await this.requireOwnedMessage(userId, messageId);
 
     const updated = await prisma.outboundMessage.update({
       where: { id: messageId },
@@ -194,11 +201,14 @@ class MessageService {
   }
 
   public async cancelOrDelete(userId: string, messageId: string): Promise<void> {
-    const existing = await prisma.outboundMessage.findFirst({
-      where: { id: messageId, userId },
-    });
-    if (!existing) {
-      throw new AppError(404, "MESSAGE_NOT_FOUND", "Email message not found");
+    const existing = await this.requireOwnedMessage(userId, messageId);
+
+    if (existing.status === MessageStatus.PROCESSING) {
+      throw new AppError(
+        409,
+        "MESSAGE_PROCESSING",
+        "Cannot delete an email while it is actively being dispatched"
+      );
     }
 
     if (existing.status === MessageStatus.SCHEDULED) {

@@ -1,9 +1,11 @@
+import crypto from "crypto";
 import { User } from "@prisma/client";
 import { encryptSecret } from "../../config/crypto";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { etherealMailer } from "../../engines/smtp/ethereal-mailer";
 import { AppError } from "../../middleware/error-handler";
+import { signOAuthState, verifyOAuthState } from "../../utils/oauth-state";
 import { hashPassword, verifyPassword } from "./password";
 
 interface GoogleTokenResponse {
@@ -15,12 +17,17 @@ interface GoogleTokenResponse {
 interface GoogleUserInfo {
   id: string;
   email: string;
+  verified_email?: boolean;
   name?: string;
   picture?: string;
 }
 
+function buildFallbackAvatarUrl(seed: string): string {
+  return `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(seed)}`;
+}
+
 class AuthService {
-  public getGoogleAuthorizeUrl(): string {
+  public createGoogleAuthorizeSession(): { url: string; nonce: string } {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw new AppError(
         503,
@@ -29,6 +36,9 @@ class AuthService {
       );
     }
 
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const state = signOAuthState({ purpose: "google_oauth", nonce });
+
     const params = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID,
       redirect_uri: env.GOOGLE_REDIRECT_URI,
@@ -36,9 +46,24 @@ class AuthService {
       scope: "openid email profile",
       access_type: "offline",
       prompt: "consent",
+      state,
     });
 
-    return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+    return {
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      nonce,
+    };
+  }
+
+  public verifyGoogleOAuthState(stateToken: string, cookieNonce?: string): void {
+    const decoded = verifyOAuthState(stateToken, "google_oauth");
+    if (!decoded.nonce || !cookieNonce || decoded.nonce !== cookieNonce) {
+      throw new AppError(
+        400,
+        "INVALID_OAUTH_STATE",
+        "Google OAuth state verification failed"
+      );
+    }
   }
 
   public async authenticateWithGoogleCode(code: string): Promise<User> {
@@ -83,24 +108,24 @@ class AuthService {
     if (!profile.email) {
       throw new AppError(400, "GOOGLE_EMAIL_MISSING", "Google account did not return an email");
     }
+    if (profile.verified_email === false) {
+      throw new AppError(403, "GOOGLE_EMAIL_UNVERIFIED", "Google account email is not verified");
+    }
 
     const normalizedEmail = profile.email.toLowerCase();
+    const displayName = profile.name?.trim() || normalizedEmail.split("@")[0];
     const user = await prisma.user.upsert({
       where: { email: normalizedEmail },
       update: {
         googleId: profile.id,
-        name: profile.name || normalizedEmail.split("@")[0],
+        name: displayName,
         avatarUrl: profile.picture ?? undefined,
       },
       create: {
         email: normalizedEmail,
         googleId: profile.id,
-        name: profile.name || normalizedEmail.split("@")[0],
-        avatarUrl:
-          profile.picture ||
-          `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(
-            profile.name || normalizedEmail
-          )}`,
+        name: displayName,
+        avatarUrl: profile.picture || buildFallbackAvatarUrl(displayName),
       },
     });
 
@@ -133,9 +158,7 @@ class AuthService {
         email: normalizedEmail,
         name: displayName,
         passwordHash: hashPassword(password),
-        avatarUrl: `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(
-          displayName
-        )}`,
+        avatarUrl: buildFallbackAvatarUrl(displayName),
       },
     });
 

@@ -154,8 +154,15 @@ export function ComposeWorkspace({
               onChange={(e) => {
                 const picked = Array.from(e.target.files || []);
                 if (picked.length > 0) {
-                  setAttachments((prev) => [...prev, ...picked].slice(0, 5));
+                  setAttachments((prev) => {
+                    const combined = [...prev, ...picked];
+                    if (combined.length > 5) {
+                      pushToast("Maximum 5 attachments allowed per dispatch", "info");
+                    }
+                    return combined.slice(0, 5);
+                  });
                 }
+                e.target.value = "";
               }}
               className="hidden"
             />

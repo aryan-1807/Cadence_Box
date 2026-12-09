@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { encryptSecret } from "../../config/crypto";
 import { prisma } from "../../config/prisma";
@@ -15,21 +16,23 @@ export const createMailboxSchema = z.object({
   autoProvisionEthereal: z.boolean().optional().default(false),
 });
 
+const MAILBOX_PUBLIC_SELECT = {
+  id: true,
+  displayName: true,
+  emailAddress: true,
+  smtpHost: true,
+  smtpPort: true,
+  hourlyLimitOverride: true,
+  isDefault: true,
+  createdAt: true,
+} satisfies Prisma.SenderMailboxSelect;
+
 class MailboxService {
   public async listForUser(userId: string) {
     return prisma.senderMailbox.findMany({
       where: { userId },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-      select: {
-        id: true,
-        displayName: true,
-        emailAddress: true,
-        smtpHost: true,
-        smtpPort: true,
-        hourlyLimitOverride: true,
-        isDefault: true,
-        createdAt: true,
-      },
+      select: MAILBOX_PUBLIC_SELECT,
     });
   }
 
@@ -62,29 +65,34 @@ class MailboxService {
 
     const existingCount = await prisma.senderMailbox.count({ where: { userId } });
 
-    return prisma.senderMailbox.create({
-      data: {
-        userId,
-        displayName: input.displayName.trim(),
-        emailAddress,
-        smtpHost,
-        smtpPort,
-        smtpUser,
-        smtpPassEncrypted: encryptSecret(smtpPass),
-        hourlyLimitOverride: input.hourlyLimitOverride ?? null,
-        isDefault: existingCount === 0,
-      },
-      select: {
-        id: true,
-        displayName: true,
-        emailAddress: true,
-        smtpHost: true,
-        smtpPort: true,
-        hourlyLimitOverride: true,
-        isDefault: true,
-        createdAt: true,
-      },
-    });
+    try {
+      return await prisma.senderMailbox.create({
+        data: {
+          userId,
+          displayName: input.displayName.trim(),
+          emailAddress,
+          smtpHost,
+          smtpPort,
+          smtpUser,
+          smtpPassEncrypted: encryptSecret(smtpPass),
+          hourlyLimitOverride: input.hourlyLimitOverride ?? null,
+          isDefault: existingCount === 0,
+        },
+        select: MAILBOX_PUBLIC_SELECT,
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        throw new AppError(
+          409,
+          "MAILBOX_ALREADY_EXISTS",
+          `A sender mailbox for ${emailAddress} already exists`
+        );
+      }
+      throw err;
+    }
   }
 
   public async removeForUser(userId: string, mailboxId: string): Promise<void> {
@@ -104,7 +112,23 @@ class MailboxService {
       );
     }
 
-    await prisma.senderMailbox.delete({ where: { id: mailbox.id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.senderMailbox.delete({ where: { id: mailbox.id } });
+
+      if (mailbox.isDefault) {
+        const nextDefault = await tx.senderMailbox.findFirst({
+          where: { userId },
+          orderBy: { createdAt: "asc" },
+          select: { id: true },
+        });
+        if (nextDefault) {
+          await tx.senderMailbox.update({
+            where: { id: nextDefault.id },
+            data: { isDefault: true },
+          });
+        }
+      }
+    });
   }
 }
 
