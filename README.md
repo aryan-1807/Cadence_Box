@@ -332,3 +332,12 @@ npm run start
 2. **Slack Alert Deduplication:** Slack notifications are emitted once per `(senderMailbox, hourBucket)` when the limit threshold is crossed, rather than firing for every single overflowed email. This prevents hitting Slack API rate limits during large 1,000+ recipient dispatches.
 3. **Local Filesystem for Attachments:** Attachment binaries are stored in the local `./uploads` directory with unique UUID prefixes and streamed through authenticated API routes. In multi-server production environments, this storage adapter can be swapped with AWS S3 or Google Cloud Storage without modifying database schemas or dispatch logic.
 4. **Graceful Search Fallback:** Elasticsearch is used for high-performance fuzzy search and relevance ranking. If Elasticsearch is ever unreachable or indexing experiences latency, the search service transparently falls back to PostgreSQL `ILIKE` pattern queries so users never experience application downtime.
+
+---
+
+## Contributors
+
+CadenceBox was co-created through joint engineering work across the distributed backend scheduler, Redis Lua rate-limiting engine, and full-stack Next.js dashboard:
+
+- **[Aryan Anand](https://github.com/aryan-1807)** — Co-Creator
+- **[Progoti Saha](https://github.com/progoti-saha)** — Co-Creator
