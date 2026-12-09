@@ -14,13 +14,20 @@ const localAuthSchema = z.object({
   name: z.string().min(1).max(80).optional(),
 });
 
+function getSessionCookieOptions() {
+  const isProd = env.NODE_ENV === "production";
+  return {
+    httpOnly: true,
+    sameSite: (isProd ? "none" : "lax") as "none" | "lax",
+    secure: isProd,
+    path: "/",
+  };
+}
+
 function setSessionCookie(res: Response, token: string): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: env.NODE_ENV === "production",
+    ...getSessionCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: "/",
   });
 }
 
@@ -103,7 +110,7 @@ export const authController = {
   }),
 
   logout(_req: Request, res: Response): void {
-    res.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+    res.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions());
     res.json({ success: true });
   },
 };

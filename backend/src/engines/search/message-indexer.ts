@@ -22,7 +22,7 @@ export interface IndexedMessageDocument {
 
 class MessageIndexer {
   public async bulkIndex(docs: IndexedMessageDocument[]): Promise<void> {
-    if (docs.length === 0) return;
+    if (!esClient || docs.length === 0) return;
 
     try {
       const operations = docs.flatMap((doc) => [
@@ -45,6 +45,8 @@ class MessageIndexer {
     id: string,
     partial: Partial<IndexedMessageDocument>
   ): Promise<void> {
+    if (!esClient) return;
+
     try {
       await esClient.update({
         index: env.ELASTICSEARCH_INDEX,
@@ -62,6 +64,8 @@ class MessageIndexer {
   }
 
   public async remove(id: string): Promise<void> {
+    if (!esClient) return;
+
     try {
       await esClient.delete({
         index: env.ELASTICSEARCH_INDEX,
@@ -85,6 +89,8 @@ class MessageIndexer {
     from?: number;
     size?: number;
   }): Promise<{ ids: string[]; total: number } | null> {
+    if (!esClient) return null;
+
     try {
       const filters: Record<string, unknown>[] = [
         { term: { userId: params.userId } },

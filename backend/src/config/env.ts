@@ -19,7 +19,16 @@ const envSchema = z
       .min(1)
       .default("postgresql://cadence:cadence_dev_pass@localhost:5432/cadencebox?schema=public"),
     REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
-    ELASTICSEARCH_URL: z.string().url().default("http://localhost:9200"),
+    ELASTICSEARCH_URL: z
+      .string()
+      .optional()
+      .transform((v) => {
+        if (v !== undefined) return v.trim();
+        return process.env.NODE_ENV === "production" ? "" : "http://localhost:9200";
+      })
+      .refine((v) => v === "" || z.string().url().safeParse(v).success, {
+        message: "ELASTICSEARCH_URL must be a valid URL or empty",
+      }),
     ELASTICSEARCH_INDEX: z.string().min(1).default("cadence_messages"),
     JWT_SECRET: z.string().min(16).default(DEV_DEFAULT_JWT_SECRET),
     ENCRYPTION_KEY: z.string().min(16).default(DEV_DEFAULT_ENCRYPTION_KEY),

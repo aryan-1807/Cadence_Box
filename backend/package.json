@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "dev:worker": "tsx watch src/worker.ts",
     "build": "tsc",
+    "postinstall": "prisma generate",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "prisma:generate": "prisma generate",

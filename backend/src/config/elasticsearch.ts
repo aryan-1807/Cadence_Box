@@ -1,11 +1,20 @@
 import { Client } from "@elastic/elasticsearch";
 import { env } from "./env";
 
-export const esClient = new Client({
-  node: env.ELASTICSEARCH_URL,
-});
+export const esClient = env.ELASTICSEARCH_URL
+  ? new Client({
+      node: env.ELASTICSEARCH_URL,
+    })
+  : null;
 
 export async function ensureMessageIndex(): Promise<boolean> {
+  if (!esClient) {
+    console.log(
+      "[elasticsearch] Disabled (no ELASTICSEARCH_URL configured); using PostgreSQL search"
+    );
+    return false;
+  }
+
   try {
     const exists = await esClient.indices.exists({ index: env.ELASTICSEARCH_INDEX });
     if (!exists) {
